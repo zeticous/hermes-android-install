@@ -212,6 +212,7 @@ fi
 step "Setting the dashboard password"
 
 WEBAPP_PASSWORD=""
+SHOW_PASSWORD=0
 LOGIN_KNOWN=0
 PASSWORD_CHANGED=0
 
@@ -256,6 +257,8 @@ if [ "$HAS_AUTH" -eq 1 ] && [ -z "${HERMES_WEBAPP_PASSWORD:-}" ]; then
   fi
   STORED_USER="$(read_login USERNAME)"
   STORED_PASS="$(read_login PASSWORD)"
+  SHOW_PASSWORD="$(read_login SHOW_PASSWORD)"
+  [ -n "$SHOW_PASSWORD" ] || SHOW_PASSWORD=1
   [ -n "$STORED_USER" ] && WEBAPP_USER="$STORED_USER"
   [ -n "$WEBAPP_USER" ] || WEBAPP_USER="hermes"
   if [ -n "$STORED_PASS" ]; then
@@ -278,6 +281,7 @@ if [ "$HAS_AUTH" -eq 1 ] && [ -z "${HERMES_WEBAPP_PASSWORD:-}" ]; then
     fi
     if [ -n "$NEW_PASS" ]; then
       WEBAPP_PASSWORD="$NEW_PASS"
+      SHOW_PASSWORD=0
       LOGIN_KNOWN=1
     fi
     if [ -n "$NEW_USER" ] || [ -n "$NEW_PASS" ]; then
@@ -296,6 +300,7 @@ if [ "$HAS_AUTH" -eq 1 ] && [ -z "${HERMES_WEBAPP_PASSWORD:-}" ]; then
 else
   if [ -n "${HERMES_WEBAPP_PASSWORD:-}" ]; then
     WEBAPP_PASSWORD="$HERMES_WEBAPP_PASSWORD"
+    SHOW_PASSWORD=0
     [ -n "$WEBAPP_USER" ] || WEBAPP_USER="hermes"
     info "Using the password from HERMES_WEBAPP_PASSWORD."
   fi
@@ -309,6 +314,7 @@ else
     [ -n "$ASK_USER" ] && WEBAPP_USER="$ASK_USER"
     if [ -z "$WEBAPP_PASSWORD" ] && [ -n "$ASK_PASS" ]; then
       WEBAPP_PASSWORD="$ASK_PASS"
+      SHOW_PASSWORD=0
     fi
   fi
   if [ -z "$WEBAPP_USER" ]; then
@@ -318,6 +324,7 @@ else
   check_username "$WEBAPP_USER"
   if [ -z "$WEBAPP_PASSWORD" ]; then
     WEBAPP_PASSWORD="$(random_string 20)"
+    SHOW_PASSWORD=1
     info "Generated a random password."
   fi
   info "Saving the dashboard login."
@@ -352,6 +359,7 @@ if [ -n "$WEBAPP_PASSWORD" ]; then
     {
       printf 'USERNAME=%s\n' "$WEBAPP_USER"
       printf 'PASSWORD=%s\n' "$WEBAPP_PASSWORD"
+      printf 'SHOW_PASSWORD=%s\n' "$SHOW_PASSWORD"
       printf 'HOST=%s\n' "$WEBAPP_HOST"
       printf 'PORT=%s\n' "$WEBAPP_PORT"
     } > "$LOGIN_FILE"
@@ -438,8 +446,11 @@ else
 fi
 echo "  Username: $(get USERNAME)"
 PASS="$(get PASSWORD)"
-if [ -n "$PASS" ]; then
+SHOW_PASS="$(get SHOW_PASSWORD)"
+if [ -n "$PASS" ] && [ "$SHOW_PASS" != 0 ]; then
   echo "  Password: $PASS"
+elif [ -n "$PASS" ]; then
+  echo "  Password: the one you chose"
 fi
 if [ "$STATE" = "running" ]; then
   if [ -n "$LAN_IP" ]; then
