@@ -2,6 +2,8 @@
 
 One command installs Hermes Agent on an Android phone and starts its web dashboard. The dashboard starts by itself each time you open Termux. You can open it on the phone or on another device on the same Wi-Fi. You set your model provider and API keys in the dashboard pages.
 
+**Use a spare phone, not your main phone.** This project is for old phones that you no longer use. It gives them a new lease of life as a small server. Your main phone holds your personal data, and this setup is not meant for it.
+
 ## Install
 
 1. Install Termux from [F-Droid](https://f-droid.org/packages/com.termux). Do not use the Play Store version.
