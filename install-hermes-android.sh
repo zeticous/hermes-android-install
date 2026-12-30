@@ -429,11 +429,27 @@ LAN_IP=""
 if command -v ip >/dev/null 2>&1; then
   LAN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null \
     | awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}')"
+  if [ -z "$LAN_IP" ]; then
+    LAN_IP="$(ip -4 addr show 2>/dev/null | awk '
+      /^[0-9]+: / { iface = $2; sub(/:$/, "", iface); sub(/@.*/, "", iface) }
+      /inet / {
+        ip = $2; sub(/\/.*/, "", ip)
+        if (ip ~ /^127\./) next
+        if (iface ~ /^(wlan|swlan|eth|ap)/) { print ip; exit }
+        if (first == "") first = ip
+      }
+      END { if (first != "") print first }')"
+  fi
 fi
 if [ -z "$LAN_IP" ] && command -v termux-wifi-connectioninfo >/dev/null 2>&1; then
   LAN_IP="$(termux-wifi-connectioninfo 2>/dev/null | tr -d ' ' \
     | grep -o '"ip":"[^"]*"' | head -n 1 | cut -d'"' -f4)"
 fi
+if [ -z "$LAN_IP" ] && command -v getprop >/dev/null 2>&1; then
+  LAN_IP="$(getprop dhcp.wlan0.ipaddress 2>/dev/null)"
+fi
+[ "$LAN_IP" = "0.0.0.0" ] && LAN_IP=""
+[ "$LAN_IP" = "127.0.0.1" ] && LAN_IP=""
 
 echo
 if [ "$STATE" = "running" ]; then
@@ -453,10 +469,11 @@ elif [ -n "$PASS" ]; then
 fi
 if [ "$STATE" = "running" ]; then
   if [ -n "$LAN_IP" ]; then
+    echo "  Phone IP: $LAN_IP"
     echo "  Open on another device on the same Wi-Fi: http://$LAN_IP:$PORT"
   else
-    echo "  Open on another device on the same Wi-Fi: http://<phone-Wi-Fi-IP>:$PORT"
-    echo "  Find the phone's Wi-Fi IP in Android Settings > Wi-Fi > your network."
+    echo "  Phone IP: not found. Connect the phone to Wi-Fi and open Termux again."
+    echo "  Or find the phone IP in Android Settings > Wi-Fi > your network."
   fi
 fi
 echo "  Log: ${LOGIN_FILE%/*}/webapp.log"

@@ -19,7 +19,7 @@ The script asks for a username and a password. Press Enter to keep `hermes` and 
 
 Keep Termux open. The install takes about 4 minutes. The first start builds the dashboard and takes 10 to 20 minutes. Later starts take a few seconds.
 
-When the screen says `Hermes dashboard: ready`, it shows the address, the username and the password. Sign in with them in a browser on another device on the same Wi-Fi. On the phone, open `http://127.0.0.1:9120`.
+When the screen says `Hermes dashboard: ready`, it shows the phone IP, the username and the password. The phone and the other device must be on the same Wi-Fi. Sign in with them in a browser on the other device. On the phone, open `http://127.0.0.1:9120`.
 
 ## Every day
 
