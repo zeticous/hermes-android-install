@@ -37,7 +37,7 @@ SOURCES="${PREFIX:-}/etc/apt/sources.list.d/hermes-agent.list"
 EXPECTED_FPR="C572B5FDD1A29CCFA9A912B6840B0848E139156D"
 
 WEBAPP_PORT="${HERMES_WEBAPP_PORT:-9120}"
-WEBAPP_USER="${HERMES_WEBAPP_USER:-hermes}"
+WEBAPP_USER="${HERMES_WEBAPP_USER:-}"
 # 0.0.0.0 lets other devices on the same Wi-Fi open the dashboard.
 WEBAPP_HOST="${HERMES_WEBAPP_HOST:-0.0.0.0}"
 HERMES_DIR="${HERMES_HOME:-$HOME/.hermes}"
@@ -220,6 +220,36 @@ read_login() { sed -n "s/^$1=//p" "$LOGIN_FILE" 2>/dev/null | head -n 1; }
 HAS_AUTH=0
 grep -Eq 'basic_auth[[:space:]]*:' "$CONFIG_FILE" 2>/dev/null && HAS_AUTH=1
 
+# Ask questions on the terminal when a person runs the installer in Termux.
+# With `curl ... | bash`, the terminal is still on /dev/tty.
+# Settings in the environment skip the questions (the adb installer uses them).
+ASK=0
+if [ -z "${HERMES_WEBAPP_USER:-}" ] && [ -z "${HERMES_WEBAPP_PASSWORD:-}" ]; then
+  if [ -t 0 ] || [ -r /dev/tty ]; then
+    ASK=1
+  fi
+fi
+
+# ask PROMPT VARNAME SILENT (SILENT=1 hides the typed text)
+ask() {
+  local __v=""
+  printf '%s' "$1"
+  if [ -t 0 ]; then
+    if [ "$3" = 1 ]; then IFS= read -r -s __v || true; printf '\n'; else IFS= read -r __v || true; fi
+  else
+    if [ "$3" = 1 ]; then IFS= read -r -s __v < /dev/tty || true; printf '\n'; else IFS= read -r __v < /dev/tty || true; fi
+  fi
+  printf -v "$2" '%s' "$__v"
+}
+
+random_string() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-"$1"; }
+
+check_username() {
+  case "$1" in
+    *[!A-Za-z0-9._@-]*) die "The username can use only letters, numbers, . _ @ -" ;;
+  esac
+}
+
 if [ "$HAS_AUTH" -eq 1 ] && [ -z "${HERMES_WEBAPP_PASSWORD:-}" ]; then
   if [ -n "${HERMES_WEBAPP_USER:-}" ]; then
     die "A dashboard password is already set. To change the username, set HERMES_WEBAPP_PASSWORD too."
@@ -227,20 +257,67 @@ if [ "$HAS_AUTH" -eq 1 ] && [ -z "${HERMES_WEBAPP_PASSWORD:-}" ]; then
   STORED_USER="$(read_login USERNAME)"
   STORED_PASS="$(read_login PASSWORD)"
   [ -n "$STORED_USER" ] && WEBAPP_USER="$STORED_USER"
+  [ -n "$WEBAPP_USER" ] || WEBAPP_USER="hermes"
   if [ -n "$STORED_PASS" ]; then
     WEBAPP_PASSWORD="$STORED_PASS"
     LOGIN_KNOWN=1
     info "Dashboard sign-in is ready. The password stays the same."
   else
     info "Dashboard sign-in is already set up, but the password is not saved on this phone."
-    info "Run 'hermes webapp password --username $WEBAPP_USER' once to set a new one."
+  fi
+  if [ "$ASK" -eq 1 ]; then
+    NEW_USER=""
+    NEW_PASS=""
+    echo
+    echo "Dashboard login. Press Enter to keep the current value."
+    ask "  Username [$WEBAPP_USER]: " NEW_USER 0
+    ask "  Password [keep current]: " NEW_PASS 1
+    if [ -n "$NEW_USER" ]; then
+      check_username "$NEW_USER"
+      WEBAPP_USER="$NEW_USER"
+    fi
+    if [ -n "$NEW_PASS" ]; then
+      WEBAPP_PASSWORD="$NEW_PASS"
+      LOGIN_KNOWN=1
+    fi
+    if [ -n "$NEW_USER" ] || [ -n "$NEW_PASS" ]; then
+      PASSWORD_CHANGED=1
+      info "Saving the new dashboard login."
+      hermes config set dashboard.basic_auth.username "$WEBAPP_USER" >/dev/null \
+        || die "Could not save the dashboard username."
+      if [ -n "$NEW_PASS" ]; then
+        hermes config set dashboard.basic_auth.password "$WEBAPP_PASSWORD" >/dev/null \
+          || die "Could not save the dashboard password."
+      fi
+    else
+      info "The login stays the same."
+    fi
   fi
 else
   if [ -n "${HERMES_WEBAPP_PASSWORD:-}" ]; then
     WEBAPP_PASSWORD="$HERMES_WEBAPP_PASSWORD"
+    [ -n "$WEBAPP_USER" ] || WEBAPP_USER="hermes"
     info "Using the password from HERMES_WEBAPP_PASSWORD."
-  else
-    WEBAPP_PASSWORD="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-20)"
+  fi
+  if [ "$ASK" -eq 1 ]; then
+    ASK_USER=""
+    ASK_PASS=""
+    echo
+    echo "Set the dashboard login. Press Enter to get a random value."
+    ask "  Username [random]: " ASK_USER 0
+    ask "  Password [random]: " ASK_PASS 1
+    [ -n "$ASK_USER" ] && WEBAPP_USER="$ASK_USER"
+    if [ -z "$WEBAPP_PASSWORD" ] && [ -n "$ASK_PASS" ]; then
+      WEBAPP_PASSWORD="$ASK_PASS"
+    fi
+  fi
+  if [ -z "$WEBAPP_USER" ]; then
+    WEBAPP_USER="hermes$(random_string 6)"
+    info "Generated a random username: $WEBAPP_USER"
+  fi
+  check_username "$WEBAPP_USER"
+  if [ -z "$WEBAPP_PASSWORD" ]; then
+    WEBAPP_PASSWORD="$(random_string 20)"
     info "Generated a random password."
   fi
   info "Saving the dashboard login."
