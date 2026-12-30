@@ -308,8 +308,8 @@ else
     ASK_USER=""
     ASK_PASS=""
     echo
-    echo "Set the dashboard login. Press Enter to get a random value."
-    ask "  Username [random]: " ASK_USER 0
+    echo "Set the dashboard login. Press Enter for username hermes and a random password."
+    ask "  Username [hermes]: " ASK_USER 0
     ask "  Password [random]: " ASK_PASS 1
     [ -n "$ASK_USER" ] && WEBAPP_USER="$ASK_USER"
     if [ -z "$WEBAPP_PASSWORD" ] && [ -n "$ASK_PASS" ]; then
@@ -318,8 +318,7 @@ else
     fi
   fi
   if [ -z "$WEBAPP_USER" ]; then
-    WEBAPP_USER="hermes$(random_string 6)"
-    info "Generated a random username: $WEBAPP_USER"
+    WEBAPP_USER="hermes"
   fi
   check_username "$WEBAPP_USER"
   if [ -z "$WEBAPP_PASSWORD" ]; then
