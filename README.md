@@ -1,4 +1,4 @@
-# Hermes Agent for Android (Termux)
+# Hermes Agent One Line Installer for Android
 
 One command installs Hermes Agent on an Android phone and starts its web dashboard. The dashboard starts by itself each time you open Termux. You can open it on the phone or on another device on the same Wi-Fi. You set your model provider and API keys in the dashboard pages.
 
@@ -32,14 +32,6 @@ When the screen says `Hermes dashboard: ready`, it shows the address, the userna
 
 Run the install command again in Termux. Type a new username or password, or press Enter to keep the current one. The installer restarts the dashboard in about one minute.
 
-## Install from a computer (optional)
-
-With USB debugging on, keep `install-hermes-via-adb.sh` next to `install-hermes-android.sh` and run:
-
-```bash
-bash install-hermes-via-adb.sh --user hermes --password my-strong-password
-```
-
 ## Safety
 
 - Use the dashboard only on Wi-Fi that you trust. Do not forward port 9120 on your router.
@@ -49,6 +41,5 @@ bash install-hermes-via-adb.sh --user hermes --password my-strong-password
 ## Files
 
 - `install-hermes-android.sh` — the installer for the phone.
-- `install-hermes-via-adb.sh` — runs the installer from a computer with adb.
 - `index.html` — a copy of the installer. It is served at `https://haolifa.23081994.xyz`.
 - `README.md` — this file.
