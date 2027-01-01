@@ -58,6 +58,37 @@ info() { printf '    %s\n' "$*"; }
 warn() { printf '\033[1;33m[!] %s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31m[x] %s\033[0m\n' "$*" >&2; exit 1; }
 
+# Print the phone's non-loopback IPv4 address. Print nothing when not found.
+# `ip` needs a netlink socket, which Android denies to apps. `ifconfig` uses
+# ioctl and still works on Android 15. This function never fails the caller.
+detect_lan_ip() {
+  local out=""
+  if command -v ip >/dev/null 2>&1; then
+    out="$( { ip -4 route get 1.1.1.1 2>/dev/null || true; } \
+      | awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}' )" || true
+  fi
+  if [ -z "$out" ] && command -v ifconfig >/dev/null 2>&1; then
+    out="$( ifconfig 2>/dev/null | awk '
+      /^[^ \t]+: flags=/ { iface = $1; sub(/:$/, "", iface) }
+      $1 == "inet" && $2 !~ /^127\./ {
+        if (iface ~ /^(wlan|swlan|eth|ap)/) { print $2; found = 1; exit }
+        if (first == "") first = $2
+      }
+      END { if (!found && first != "") print first }' )" || true
+  fi
+  if [ -z "$out" ] && command -v termux-wifi-connectioninfo >/dev/null 2>&1; then
+    out="$( termux-wifi-connectioninfo 2>/dev/null | tr -d ' ' \
+      | grep -o '"ip":"[^"]*"' | head -n 1 | cut -d'"' -f4 )" || true
+  fi
+  if [ -z "$out" ] && command -v getprop >/dev/null 2>&1; then
+    out="$(getprop dhcp.wlan0.ipaddress 2>/dev/null)" || true
+  fi
+  case "$out" in
+    ""|0.0.0.0|127.0.0.1|localhost) out="" ;;
+  esac
+  printf '%s' "$out"
+}
+
 # Check settings before any change on the device.
 case "$WEBAPP_PORT" in
   ''|*[!0-9]*) die "Invalid HERMES_WEBAPP_PORT: '$WEBAPP_PORT'. Use a number, for example 9120." ;;
@@ -116,6 +147,7 @@ command -v curl >/dev/null 2>&1 || NEED+=(curl)
 command -v gpg >/dev/null 2>&1 || NEED+=(gnupg)
 command -v termux-wake-lock >/dev/null 2>&1 || NEED+=(termux-api)
 command -v ip >/dev/null 2>&1 || NEED+=(iproute2)
+command -v ifconfig >/dev/null 2>&1 || NEED+=(net-tools)
 if [ ${#NEED[@]} -gt 0 ]; then
   info "Installing: ${NEED[*]}"
   pkg install -y "${NEED[@]}" || die "Could not install required tools: ${NEED[*]}"
@@ -350,6 +382,20 @@ hermes config set webapp.enabled true >/dev/null || die "Could not enable the we
 hermes config set webapp.host "$WEBAPP_HOST" >/dev/null || die "Could not set the dashboard address."
 hermes config set webapp.port "$WEBAPP_PORT" >/dev/null || die "Could not set the dashboard port."
 
+# Find the phone's Wi-Fi address so the login file shows a usable IP.
+# The dashboard still binds to 0.0.0.0 (see config.yaml) so other devices
+# on the Wi-Fi can open it. Keep the saved address when the lookup fails,
+# so a re-run does not lose a usable address.
+INSTALL_LAN_IP="$(detect_lan_ip || true)"
+if [ -z "$INSTALL_LAN_IP" ] && [ -f "$LOGIN_FILE" ]; then
+  SAVED_HOST="$(sed -n 's/^HOST=//p' "$LOGIN_FILE" 2>/dev/null | head -n 1)" || true
+  case "$SAVED_HOST" in
+    ""|0.0.0.0|127.0.0.1|localhost) : ;;
+    *) INSTALL_LAN_IP="$SAVED_HOST" ;;
+  esac
+fi
+[ -n "$INSTALL_LAN_IP" ] || INSTALL_LAN_IP="$WEBAPP_HOST"
+
 # Save the login on the phone. The user can read it again later.
 if [ -n "$WEBAPP_PASSWORD" ]; then
   mkdir -p "$HERMES_DIR"
@@ -359,7 +405,7 @@ if [ -n "$WEBAPP_PASSWORD" ]; then
       printf 'USERNAME=%s\n' "$WEBAPP_USER"
       printf 'PASSWORD=%s\n' "$WEBAPP_PASSWORD"
       printf 'SHOW_PASSWORD=%s\n' "$SHOW_PASSWORD"
-      printf 'HOST=%s\n' "$WEBAPP_HOST"
+      printf 'HOST=%s\n' "$INSTALL_LAN_IP"
       printf 'PORT=%s\n' "$WEBAPP_PORT"
     } > "$LOGIN_FILE"
   ) || warn "Could not save the login to $LOGIN_FILE."
@@ -425,31 +471,39 @@ else
 fi
 
 # The phone's Wi-Fi address, for other devices.
-LAN_IP=""
-if command -v ip >/dev/null 2>&1; then
-  LAN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null \
-    | awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}')"
-  if [ -z "$LAN_IP" ]; then
-    LAN_IP="$(ip -4 addr show 2>/dev/null | awk '
-      /^[0-9]+: / { iface = $2; sub(/:$/, "", iface); sub(/@.*/, "", iface) }
-      /inet / {
-        ip = $2; sub(/\/.*/, "", ip)
-        if (ip ~ /^127\./) next
-        if (iface ~ /^(wlan|swlan|eth|ap)/) { print ip; exit }
-        if (first == "") first = ip
-      }
-      END { if (first != "") print first }')"
+# `ip` needs a netlink socket, which Android denies to apps. `ifconfig` uses
+# ioctl and still works on Android 15.
+detect_lan_ip() {
+  local out=""
+  if command -v ip >/dev/null 2>&1; then
+    out="$( { ip -4 route get 1.1.1.1 2>/dev/null || true; } \
+      | awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}' )" || true
   fi
+  if [ -z "$out" ] && command -v ifconfig >/dev/null 2>&1; then
+    out="$( ifconfig 2>/dev/null | awk '
+      /^[^ \t]+: flags=/ { iface = $1; sub(/:$/, "", iface) }
+      $1 == "inet" && $2 !~ /^127\./ {
+        if (iface ~ /^(wlan|swlan|eth|ap)/) { print $2; found = 1; exit }
+        if (first == "") first = $2
+      }
+      END { if (!found && first != "") print first }' )" || true
+  fi
+  if [ -z "$out" ] && command -v termux-wifi-connectioninfo >/dev/null 2>&1; then
+    out="$( termux-wifi-connectioninfo 2>/dev/null | tr -d ' ' \
+      | grep -o '"ip":"[^"]*"' | head -n 1 | cut -d'"' -f4 )" || true
+  fi
+  if [ -z "$out" ] && command -v getprop >/dev/null 2>&1; then
+    out="$(getprop dhcp.wlan0.ipaddress 2>/dev/null)" || true
+  fi
+  case "$out" in
+    ""|0.0.0.0|127.0.0.1|localhost) out="" ;;
+  esac
+  printf '%s' "$out"
+}
+LAN_IP="$(detect_lan_ip || true)"
+if [ -z "$LAN_IP" ]; then
+  LAN_IP="$HOST"
 fi
-if [ -z "$LAN_IP" ] && command -v termux-wifi-connectioninfo >/dev/null 2>&1; then
-  LAN_IP="$(termux-wifi-connectioninfo 2>/dev/null | tr -d ' ' \
-    | grep -o '"ip":"[^"]*"' | head -n 1 | cut -d'"' -f4)"
-fi
-if [ -z "$LAN_IP" ] && command -v getprop >/dev/null 2>&1; then
-  LAN_IP="$(getprop dhcp.wlan0.ipaddress 2>/dev/null)"
-fi
-[ "$LAN_IP" = "0.0.0.0" ] && LAN_IP=""
-[ "$LAN_IP" = "127.0.0.1" ] && LAN_IP=""
 
 echo
 if [ "$STATE" = "running" ]; then
